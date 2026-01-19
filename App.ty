@@ -1,0 +1,89 @@
+import logging
+from telegram import Update
+from telegram.ext import ApplicationBuilder, CommandHandler, MessageHandler, filters, ContextTypes
+import os
+from flask import Flask
+from threading import Thread
+
+# --- Server Keep-Alive System ---
+# यह छोटा सा सर्वर बॉट को ऑनलाइन रखेगा
+app_flask = Flask('')
+
+@app_flask.route('/')
+def home():
+    return "I am alive!"
+
+def run():
+    app_flask.run(host='0.0.0.0', port=8080)
+
+def keep_alive():
+    t = Thread(target=run)
+    t.start()
+# --------------------------------
+
+logging.basicConfig(format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', level=logging.INFO)
+
+games = {}
+
+def get_empty_board():
+    return ['_' for _ in range(9)]
+
+def format_board(board):
+    return (f"{board[0]} | {board[1]} | {board[2]}\n"
+            f"{board[3]} | {board[4]} | {board[5]}\n"
+            f"{board[6]} | {board[7]} | {board[8]}")
+
+def check_win(board, player):
+    win_conditions = [(0, 1, 2), (3, 4, 5), (6, 7, 8),
+                      (0, 3, 6), (1, 4, 7), (2, 5, 8),
+                      (0, 4, 8), (2, 4, 6)]
+    return any(board[a] == board[b] == board[c] == player for a, b, c in win_conditions)
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user_id = update.effective_user.id
+    games[user_id] = {'board': get_empty_board(), 'player': 'X'}
+    await update.message.reply_text(
+        "Tic-Tac-Toe शुरू हो गया है!\n\n"
+        "1 से 9 तक का नंबर भेजें:\n"
+        "1 | 2 | 3\n4 | 5 | 6\n7 | 8 | 9"
+    )
+
+async def handle_move(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user_id = update.effective_user.id
+    text = update.message.text
+    if user_id not in games:
+        await update.message.reply_text("पहले /start लिखें।")
+        return
+    game = games[user_id]
+    try:
+        move = int(text) - 1
+        if 0 <= move < 9 and game['board'][move] == '_':
+            game['board'][move] = game['player']
+            if check_win(game['board'], game['player']):
+                await update.message.reply_text(f"Player {game['player']} जीत गया!\n\n" + format_board(game['board']))
+                del games[user_id] 
+            elif '_' not in game['board']:
+                await update.message.reply_text("मैच ड्रा!\n\n" + format_board(game['board']))
+                del games[user_id]
+            else:
+                game['player'] = 'O' if game['player'] == 'X' else 'X'
+                await update.message.reply_text(f"अगली बारी: {game['player']}\n\n" + format_board(game['board']))
+        else:
+            await update.message.reply_text("गलत चाल! 1-9 चुनें।")
+    except ValueError:
+        pass
+
+if __name__ == '__main__':
+    # अपना टोकन यहाँ डालें
+    token = "8482618031:AAFwd3uiQgSEUVjwVNfTcEy0njwlkI6dXJw"
+    
+    # सर्वर स्टार्ट करें
+    keep_alive()
+    
+    app = ApplicationBuilder().token(TOKEN).build()
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_move))
+    
+    print("Bot is running 24/7...")
+    app.run_polling()
+    
